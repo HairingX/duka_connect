@@ -530,7 +530,7 @@ async def test_a_clock_read_again_counts_the_seconds_since_it_was_written_across
     client: Client, unit: SimulatedDuka, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     unit.refusing.add(0x6F)
-    unit.values[0x6F] = bytes([8, 0, 0])
+    unit.values[0x6F] = bytes([13, 0, 0])  # 18 s after the time written; the write and the read take 10 s each
     real = UdpLink.request
 
     async def slow(link: UdpLink, *args: Any) -> Any:
