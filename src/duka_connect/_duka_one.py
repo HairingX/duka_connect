@@ -13,6 +13,7 @@ from event_connect import (
 from ._model import DukaModel
 from ._points import (
     Point,
+    clock_within,
     command_encoder,
     decode_bool,
     decode_clock_date,
@@ -87,6 +88,10 @@ class PointKey:
 
 
 _FANS = (PointKey.FAN_RPM, PointKey.FAN2_RPM)
+
+_CLOCK_TAKEN_WITHIN = 5.0
+"""Seconds a clock read again may be from the time written, moved on, and the write still be taken:
+the time written is the second it was sent, and the unit's clock counts whole seconds."""
 
 _FANS_SETTLE = Refresh(_FANS, after=3.0, until_stable=30.0)  # guess; how fast the fans settle can be measured
 """The fans' speeds, read until they settle: a fan takes some seconds to reach a new speed."""
@@ -259,6 +264,7 @@ DUKA_ONE = DukaModel(
         ),
         Point(
             PointKey.CLOCK_TIME, 0x6F, 3, decode_clock_time, encode_clock_time, poll_rate=PollRate.RARE,
+            read_back=clock_within(_CLOCK_TAKEN_WITHIN),
             certainty=Certainty.VERIFIED,  # measured on the owner's Duka One: the right time (HairingX/duka_connect#26)
         ),
         Point(

@@ -63,7 +63,7 @@ A unit does not answer a wrong password, nor a write with function 02.
 | `supply_speed_1` … `exhaust_speed_3` | `3A`-`3F` | 1 each | supply and exhaust fan speed at speeds 1 to 3, 10 to 255 | yes | not present (`FD`) |
 | `fan2_rpm` | `4B` | 2 | the second fan's speed, 0 to 5000 rpm | | read, 1500 at speed 1 while `fan_rpm` read 240: what it measures on a Duka One is not known |
 | `filter_interval` | `63` | 2 | days between filter changes, 70 to 365 | yes | not present (`FD`) |
-| `clock_time` | `6F` | 3 | the unit's clock: seconds, minutes, hours | yes | verified: the time it was read at |
+| `clock_time` | `6F` | 3 | the unit's clock: seconds, minutes, hours. A write is answered with the time the clock had before it, so the write is judged by reading the clock again: taken within 5 s of the time written, moved on | yes | verified: the time it was read at; a write answered with the time before it (written 12:18:10, answered 12:18:24; written 12:18:31, answered 12:18:30), and the clock then set |
 | `clock_date` | `70` | 4 | the unit's calendar: day, weekday 1 (Monday) to 7, month, year in the century | yes | verified: the day it was read on |
 | `weekly_schedule` | `72` | 1 | the weekly schedule runs | yes | verified: off |
 | `cloud_enabled` | `85` | 1 | the unit may use Duka's cloud | yes | verified: off |
