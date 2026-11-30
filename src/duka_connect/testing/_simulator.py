@@ -8,6 +8,9 @@ from ._protocol import decode_request, encode_response
 
 _PARAMETER = {point.key: point.parameter for point in DUKA_ONE.points}
 _SIZES = {point.parameter: point.size for point in DUKA_ONE.points}
+_ANSWERED_AS_BEFORE = frozenset({_PARAMETER[PointKey.CLOCK_TIME]})
+"""The parameters whose write the unit answers with the value it had before it, as a Duka One
+answers a write of its clock."""
 _FAN_SPEEDS = tuple(
     _PARAMETER[key]
     for key in (
@@ -68,7 +71,8 @@ class SimulatedDuka(asyncio.DatagramProtocol):
     `values` is the unit's state by parameter number, and can be changed between requests.
     A wrong password, a parameter the unit does not have, and `answering = False` behave as a
     unit does: no answer, an "unsupported" marker, and silence. A write to a parameter in
-    `refusing` leaves it as it was, and is answered with what the unit has.
+    `refusing` leaves it as it was, and is answered with what the unit has. A write of the clock's
+    time is answered, as a Duka One does, with the time it had before it.
     """
 
     def __init__(
@@ -130,13 +134,14 @@ class SimulatedDuka(asyncio.DatagramProtocol):
             return
         if request.device_id != self.device_id or request.password != self.password:
             return
+        before = {number: self._get(number) for number, _ in request.parameters if number in _ANSWERED_AS_BEFORE}
         if request.function in (Function.WRITE, Function.WRITE_READ):
             for number, value in request.parameters:
                 if value is not None and number not in self.unsupported and number not in self.refusing:
                     self._set(number, value)
         if request.function is Function.WRITE:
             return
-        answer = [(number, self._get(number)) for number, _ in request.parameters]
+        answer = [(number, before[number] if number in before else self._get(number)) for number, _ in request.parameters]
         self._transport.sendto(encode_response(self.device_id, self.password, answer), addr)
 
     def _get(self, number: int) -> bytes | None:

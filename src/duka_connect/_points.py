@@ -17,13 +17,16 @@ class Point[T](BasePoint[T]):
     """A parameter of the unit: its number, how many bytes it has, and how they become a value.
 
     A point without `decode` cannot be read, such as a command; one without `encode` cannot be
-    written.
+    written. A point with `read_back` is one whose write the unit answers with the value it had
+    before it: the write is taken when the point, read again, passes `read_back(written, read,
+    seconds since it was sent)`.
     """
 
     parameter: int
     size: int
     decode: Callable[[bytes], T] | None
     encode: Callable[[T], bytes] | None = None
+    read_back: Callable[[T, T, float], bool] | None = None
 
     @property
     def readable(self) -> bool:
@@ -157,6 +160,24 @@ def command_encoder(data: bytes) -> Callable[[bool], bytes]:
         return data
 
     return encode
+
+
+def clock_within(seconds: float) -> Callable[[time, time, float], bool]:
+    """Whether a clock read some seconds after it was written shows the time written moved on by
+    them, give or take `seconds`, across midnight too."""
+    def close(written: time, read: time, since: float) -> bool:
+        drift = (_seconds_of_day(read) - _seconds_of_day(written) - since + _HALF_DAY) % _DAY - _HALF_DAY
+        return abs(drift) <= seconds
+
+    return close
+
+
+_DAY = 24 * 3600
+_HALF_DAY = _DAY / 2
+
+
+def _seconds_of_day(value: time) -> int:
+    return value.hour * 3600 + value.minute * 60 + value.second
 
 
 def decode_clock_time(data: bytes) -> time:
