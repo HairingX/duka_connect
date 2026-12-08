@@ -507,6 +507,7 @@ class Client:
             [(setting.point.parameter, setting.data) for setting in settings],
         )
         records = self._sent(settings)
+        sent = self._clock.monotonic()
         try:
             values = await self._request(packet)
         except BaseException as error:
@@ -516,8 +517,12 @@ class Client:
             self._ended(records, WriteOutcome.NO_ANSWER, "")
             return False
         taken = True
+        read_again: list[tuple[_Encoded, WriteRecord]] = []
         for setting, record in zip(settings, records):
             point, data = setting.point, setting.data
+            if point.read_back is not None:
+                read_again.append((setting, record))
+                continue
             answered = values.get(point.parameter)
             if answered == data:
                 self._write_log.ended(record, WriteOutcome.TAKEN)
@@ -530,6 +535,43 @@ class Client:
                 self._store_answer(point, answered)
             if answered == data:
                 self._written(point)
+        if read_again:
+            taken = await self._read_back(read_again, sent) and taken
+        return taken
+
+    async def _read_back(self, writes: list[tuple[_Encoded, WriteRecord]], sent: float) -> bool:
+        """Read again the settings whose write the unit answers with the value it had before it,
+        and return whether each now has the value written."""
+        records = [record for _, record in writes]
+        packet = encode_request(
+            self.device_id, self._password, Function.READ,
+            [(setting.point.parameter, None) for setting, _ in writes],
+        )
+        try:
+            values = await self._request(packet)
+        except BaseException as error:
+            self._ended(records, WriteOutcome.ERROR, _error(error))
+            raise
+        if values is None:
+            self._ended(records, WriteOutcome.NO_ANSWER, "")
+            return False
+        since = self._clock.monotonic() - sent
+        taken = True
+        for setting, record in writes:
+            point, check = setting.point, setting.point.read_back
+            data = values.get(point.parameter)
+            read = self._decoded(point, data)
+            if check is not None and read.quality is Quality.GOOD and check(setting.value, read.value, since):
+                self._write_log.ended(record, WriteOutcome.TAKEN)
+                self._written(point)
+            else:
+                taken = False
+                refusal = _refusal(point.parameter, values)
+                self._write_log.ended(record, WriteOutcome.REFUSED, detail=refusal)
+                _LOGGER.debug("%s did not take %s: sent %s; read again, %s",
+                              self.host, point.key, setting.data.hex(), refusal)
+            if point.parameter in values:
+                self._store_answer(point, data)
         return taken
 
     async def _write_commands(self, commands: list[_Encoded]) -> None:

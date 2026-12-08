@@ -1,6 +1,7 @@
 """The client against a simulated Duka One."""
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import date, time
 from typing import Any, cast
 
@@ -489,15 +490,84 @@ async def test_a_write_is_pending_while_it_is_sent(client: Client) -> None:
     assert pending == [False, True, False]
 
 
-async def test_the_clock_is_set_in_one_request(client: Client, unit: SimulatedDuka) -> None:
+async def test_the_clock_is_set_in_one_request_and_its_time_read_again(client: Client, unit: SimulatedDuka) -> None:
     unit.requests.clear()
-    await client.write_sequence(
+    assert await client.write_sequence(
         [Write(PointKey.CLOCK_TIME, time(7, 5, 9)), Write(PointKey.CLOCK_DATE, date(2027, 1, 3))]
     )
-    assert len(unit.requests) == 1
+    assert unit.requests == [(Function.WRITE_READ, [0x6F, 0x70]), (Function.READ, [0x6F])]
     assert unit.values[0x6F] == bytes([9, 5, 7])
     assert unit.values[0x70] == bytes([3, 7, 1, 27])
     assert values_of(client, PointKey.CLOCK_DATE) == date(2027, 1, 3)
+
+
+async def test_setting_a_clock_that_was_off_is_taken_though_the_unit_answers_with_its_old_time(
+    client: Client, unit: SimulatedDuka
+) -> None:
+    unit.values[0x6F] = bytes([24, 18, 12])
+    assert await client.write(PointKey.CLOCK_TIME, time(12, 18, 10))
+    assert [(r["outcome"], r["read_back"]["value"]) for r in logged(client, PointKey.CLOCK_TIME)] == [
+        ("taken", "12:18:10")]
+    assert values_of(client, PointKey.CLOCK_TIME) == time(12, 18, 10)
+
+
+@pytest.mark.parametrize(("unit_has", "taken"), [
+    (time(12, 18, 15), True),
+    (time(12, 18, 5), True),
+    (time(12, 18, 16), False),
+    (time(12, 18, 4), False),
+])
+async def test_a_clock_read_again_within_five_seconds_of_the_time_written_is_taken(
+    client: Client, unit: SimulatedDuka, unit_has: time, taken: bool
+) -> None:
+    unit.refusing.add(0x6F)
+    unit.values[0x6F] = bytes([unit_has.second, unit_has.minute, unit_has.hour])
+    assert await client.write(PointKey.CLOCK_TIME, time(12, 18, 10)) is taken
+    assert [r["outcome"] for r in logged(client, PointKey.CLOCK_TIME)] == ["taken" if taken else "refused"]
+
+
+async def test_a_clock_read_again_counts_the_seconds_since_it_was_written_across_midnight(
+    client: Client, unit: SimulatedDuka, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unit.refusing.add(0x6F)
+    unit.values[0x6F] = bytes([13, 0, 0])  # 18 s after the time written; the write and the read take 10 s each
+    real = UdpLink.request
+
+    async def slow(link: UdpLink, *args: Any) -> Any:
+        clock.advance(10)
+        return await real(link, *args)
+    monkeypatch.setattr(UdpLink, "request", slow)
+    assert await client.write(PointKey.CLOCK_TIME, time(23, 59, 55))
+
+
+def after_the_first_request(monkeypatch: pytest.MonkeyPatch, then: Callable[[], Awaitable[Any]]) -> None:
+    """Let the link answer its next request, then do `then` in place of every one after it."""
+    real, calls = UdpLink.request, [0]
+
+    async def request(link: UdpLink, *args: Any) -> Any:
+        calls[0] += 1
+        return await real(link, *args) if calls[0] == 1 else await then()
+    monkeypatch.setattr(UdpLink, "request", request)
+
+
+async def test_a_clock_that_is_not_read_again_is_not_taken(client: Client, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def unanswered() -> None:
+        return None
+    after_the_first_request(monkeypatch, unanswered)
+    assert not await client.write(PointKey.CLOCK_TIME, time(7, 5, 9))
+    assert [r["outcome"] for r in logged(client, PointKey.CLOCK_TIME)] == ["no_answer"]
+
+
+async def test_a_clock_read_again_that_fails_is_logged_as_an_error(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unreachable() -> None:
+        raise OSError("network is unreachable")
+    after_the_first_request(monkeypatch, unreachable)
+    with pytest.raises(OSError):
+        await client.write(PointKey.CLOCK_TIME, time(7, 5, 9))
+    assert [(r["outcome"], r["detail"]) for r in logged(client, PointKey.CLOCK_TIME)] == [
+        ("error", "OSError: network is unreachable")]
 
 
 async def test_a_year_the_unit_cannot_hold_is_refused(client: Client) -> None:
