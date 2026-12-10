@@ -75,7 +75,7 @@ A unit does not answer a wrong password, nor a write with function 02.
 | `analog_sensor_over_threshold` | `0305` | 1 | the 0-10 V signal is over its threshold | | verified: off |
 
 *Read on a Duka One* is what the owner's Duka One answered on 2026-11-19, read by this library
-with quality `GOOD` ([#26](https://github.com/HairingX/duka_connect/issues/26)); its address is
+with quality `GOOD` ([the reading](readings/duka-one-2026-11-19.md)); its address is
 left out. Every point marked verified there is `Certainty.VERIFIED`, which says it has been read
 on a Duka One: no write has been confirmed on a unit yet, so for a point that can be written,
 only reading it is. `fan2_rpm` was read as well but stays `Certainty.REPORTED`, as what it
