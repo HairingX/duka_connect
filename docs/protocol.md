@@ -77,8 +77,8 @@ A unit does not answer a wrong password, nor a write with function 02.
 *Read on a Duka One* is what the owner's Duka One answered on 2026-11-19, read by this library
 with quality `GOOD` ([the reading](readings/duka-one-2026-11-19.md)); its address is
 left out. Every point marked verified there is `Certainty.VERIFIED`, which says it has been read
-on a Duka One: no write has been confirmed on a unit yet, so for a point that can be written,
-only reading it is. `fan2_rpm` was read as well but stays `Certainty.REPORTED`, as what it
+on a Duka One: of the points that can be written, only the clock's time has been written on a
+unit, so for every other one only reading it is. `fan2_rpm` was read as well but stays `Certainty.REPORTED`, as what it
 measures on a Duka One is not known. The commands cannot be read, and stay `Certainty.REPORTED`
 until one is seen to work.
 
@@ -149,4 +149,4 @@ only.
   point above but `3A`-`3F` and `63`; the commands have not been sent to it.
 - **What `fan2_rpm` measures on a Duka One.** It read 1500 at speed 1, while `fan_rpm` read 240.
 - **Whether writes work as the guide says.** Every point that can be written has been read on a
-  Duka One, but none written.
+  Duka One, but only the clock's time has been written.
